@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pro Isolated Data Acquisition System</title>
+    <style>
+        body {
+            background-color: #121212; color: #e0e0e0;
+            font-family: 'Courier New', Courier, monospace;
+            margin: 0; padding: 20px;
+            display: flex; flex-direction: column; align-items: center;
+        }
+
+        h1 { color: #ffffff; margin-bottom: 5px; }
+        .status-bar { color: #aaaaaa; margin-bottom: 15px; font-size: 14px; }
+
+        .controls-header {
+            display: flex; gap: 15px; margin-bottom: 10px; width: 100%; max-width: 1000px;
+        }
+
+        button {
+            background-color: #333; color: white; border: 1px solid #555;
+            padding: 8px 16px; cursor: pointer; border-radius: 4px;
+            font-family: inherit; font-weight: bold; transition: 0.2s;
+        }
+
+        button:hover { background-color: #555; }
+        .btn-ch2 { border-bottom: 3px solid #ff00ff; }
+        .btn-pause { border-bottom: 3px solid #ffaa00; }
+        .btn-connect { border-bottom: 3px solid #0284c7; background-color: #222; }
+        .btn-send-wave { border-bottom: 3px solid #a855f7; background-color: #1e1b4b; width: 100%; margin-top: 5px; font-size: 11px; }
+        .btn-send-wave:hover { background-color: #312e81; }
+
+        .scope-container {
+            background-color: #050505; border: 2px solid #444; border-radius: 8px;
+            padding: 10px; position: relative; box-shadow: 0 0 20px rgba(0, 0, 0, 0.8);
+            margin-bottom: 20px;
+        }
+
+        canvas { background-color: #050505; cursor: crosshair; }
+        canvas.paused { cursor: grab; }
+        canvas.paused:active { cursor: grabbing; }
+
+        .dashboard-grid {
+            display: grid; grid-template-columns: 1fr 1fr 1fr 1fr;
+            gap: 15px; width: 100%; max-width: 1100px;
+        }
+
+        .panel {
+            background-color: #1e1e1e; border: 1px solid #333; border-radius: 8px; padding: 15px;
+        }
+
+        .panel-title { color: #888; font-size: 14px; margin-bottom: 10px; font-weight: bold; border-bottom: 1px solid #333; padding-bottom: 5px;}
+        .value-large { font-size: 22px; font-weight: bold; color: #fff; margin-bottom: 5px;}
+        .unit { font-size: 14px; color: #aaa; }
+        
+        .ch1-text { color: #00ffcc; }
+        .ch2-text { color: #ff00ff; }
+        .cap-text { color: #facc15; }
+        .dac-text { color: #e2e8f0; }
+
+        .fg-control { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; font-size: 14px;}
+        input[type="range"] { flex-grow: 1; margin: 0 10px; cursor: pointer;}
+        input[type="number"], select { background: #111; color: #00ffcc; border: 1px solid #444; padding: 4px; border-radius: 4px; font-family: inherit; width: 100%;}
+        input[type="number"] { width: 60px; }
+        select { font-size: 12px; }
+
+        .select-coupling { width: 50px !important; margin-left: 5px; }
+        .stat-row { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 8px;}
+    </style>
+</head>
+<body>
+
+    <h1>Pro Isolated DSO System</h1>
+    <div class="status-bar">
+        <span>Connection: <span id="connStatus" style="color: #dc2626;">OFFLINE</span> | Probe Batt: 100% | <span id="modeText">Mode: LIVE</span> | User Fine Scale: <span id="calVal" style="color:#56d364;">1.000</span>x</span>
+    </div>
+
+    <div class="controls-header">
+        <button id="btnConnect" class="btn-connect">🔌 CONNECT TO NODEMCU USB</button>
+        <button id="btnPause" class="btn-pause">⏸ HOLD WAVE</button>
+        <button id="btnCh2" class="btn-ch2">👁 HIDE CH2</button>
+        <span style="color: #666; margin-left: auto; align-self: center; font-size: 12px;">(Drag to pan on HOLD | Mouse Scroll to Calibrate)</span>
+    </div>
+
+    <div class="scope-container">
+        <canvas id="dsoCanvas" width="1000" height="400"></canvas>
+    </div>
+
+    <div class="dashboard-grid">
+        
+        <div class="panel">
+            <div class="panel-title">SCOPE SCALING</div>
+            <div class="fg-control ch1-text">
+                <label>CH1:</label>
+                <select id="ch1Coupling" class="select-coupling">
+                    <option value="DC" selected>DC</option>
+                    <option value="AC">AC</option>
+                </select>
+                <select id="ch1VoltsDiv" style="margin-left: 5px;">
+                    <option value="1">1 V</option>
+                    <option value="5">5 V</option>
+                    <option value="10">10 V</option>
+                    <option value="50">50 V</option>
+                    <option value="100" selected>100 V</option>
+                </select>
+            </div>
+            <div class="fg-control ch2-text">
+                <label>CH2:</label>
+                <select id="ch2Coupling" class="select-coupling">
+                    <option value="DC" selected>DC</option>
+                    <option value="AC">AC</option>
+                </select>
+                <select id="ch2VoltsDiv" style="margin-left: 5px;">
+                    <option value="1">1 V</option>
+                    <option value="2" selected>2 V</option>
+                    <option value="5">5 V</option>
+                    <option value="10">10 V</option>
+                    <option value="50">50 V</option>
+                </select>
+            </div>
+            <div class="fg-control" style="border-top: 1px dashed #444; padding-top: 10px;">
+                <label>Time/Div:</label>
+                <select id="timeDiv" style="margin-left: 10px;">
+                    <option value="20">20 pts</option>
+                    <option value="60" selected>60 pts</option>
+                    <option value="100">100 pts</option>
+                    <option value="200">200 pts</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-title">ANALYSIS</div>
+            <div class="stat-row"><span>CH1 Freq:</span> <span id="calcFreq1">50 Hz</span></div>
+            <div class="stat-row"><span>CH2 Freq:</span> <span id="calcFreq2">-- Hz</span></div>
+            <div class="stat-row"><span class="ch1-text">CH1 (DMM):</span> <span id="statCh1Raw" class="ch1-text">0.0 V</span></div>
+            <div class="stat-row"><span class="ch2-text">CH2 (Scope):</span> <span id="statCh2Raw" class="ch2-text">0.0 V</span></div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-title">FUNC GENERATOR (OUT)</div>
+            <div class="fg-control">
+                <select id="waveType">
+                    <option value="0">Triangle Wave</option>
+                    <option value="1">Square Wave</option>
+                    <option value="2" selected>Sine Wave</option>
+                </select>
+            </div>
+            <div class="fg-control">
+                <span style="font-size: 12px; color:#aaa;">Freq:</span>
+                <input type="range" id="freqSlider" min="1" max="150" value="10">
+                <input type="number" id="freqInput" min="1" max="150" value="10">
+                <span style="font-size: 12px; margin-left: 5px;">Hz</span>
+            </div>
+            <button id="btnSendWave" class="btn-send-wave" onclick="sendGeneratorCommand()">🔄 APPLY SIGNAL PARAMETERS</button>
+        </div>
+
+        <div class="panel">
+            <div class="panel-title">MULTIMETER & LCR</div>
+            <div class="value-large ch1-text"><span id="hvDisplay1">0.00</span> <span class="unit">V</span></div>
+            <div class="value-large ch2-text"><span id="hvDisplay2">0.00</span> <span class="unit">V</span></div>
+            <div class="value-large cap-text"><span id="capDisplay">0.00</span> <span class="unit">uF</span></div>
+            <div style="font-size: 11px; color: #555; border-top: 1px dashed #333; margin-top: 5px; padding-top: 3px; text-align: center; display: flex; justify-content: space-between;">
+                <span>DAC Wave:</span><span id="dacDisplay" class="dac-text">0.00 V</span>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        const canvas = document.getElementById('dsoCanvas');
+        const ctx = canvas.getContext('2d');
+        const width = canvas.width;
+        const height = canvas.height;
+
+        const xDivisions = 10;
+        const yDivisions = 8;
+
+        let isPaused = false;
+        let showCh2 = true;
+        
+        let ch1VoltsDiv = 100; 
+        let ch2VoltsDiv = 2;   
+        let sweepRate = 60;  
+        let calMultiplier = 1.000;
+        
+        let ch1Coupling = 'DC';
+        let ch2Coupling = 'DC';
+
+        let mouseX = -1; let mouseY = -1;
+        let isHovering = false; let isClicked = false;
+        let isDragging = false; let lastMouseX = 0;
+        let panXOffset = 0;   
+
+        let ch1History = [];
+        let ch2History = [];
+        let serialWriter = null; 
+
+        const btnConnect = document.getElementById('btnConnect');
+        const btnPause = document.getElementById('btnPause');
+        const btnCh2 = document.getElementById('btnCh2');
+        const ch1VoltsSelect = document.getElementById('ch1VoltsDiv');
+        const ch2VoltsSelect = document.getElementById('ch2VoltsDiv');
+        const ch1CoupSelect = document.getElementById('ch1Coupling');
+        const ch2CoupSelect = document.getElementById('ch2Coupling');
+        const timeSelect = document.getElementById('timeDiv');
+        const modeText = document.getElementById('modeText');
+        const connStatus = document.getElementById('connStatus');
+        const calValDisplay = document.getElementById('calVal');
+
+        const freqSlider = document.getElementById('freqSlider');
+        const freqInput = document.getElementById('freqInput');
+        freqSlider.addEventListener('input', (e) => { freqInput.value = e.target.value; });
+        freqInput.addEventListener('input', (e) => { freqSlider.value = e.target.value; });
+
+        async function connectSerial() {
+            try {
+                const port = await navigator.serial.requestPort();
+                await port.open({ baudRate: 250000 }); 
+                
+                btnConnect.innerText = "🔌 USB CONNECTED";
+                btnConnect.style.color = "#00ffcc";
+                btnConnect.disabled = true;
+                connStatus.innerText = "USB LIVE";
+                connStatus.style.color = "#00ffcc";
+
+                const encoder = new TextEncoderStream();
+                encoder.readable.pipeTo(port.writable);
+                serialWriter = encoder.writable.getWriter();
+
+                const decoder = new TextDecoderStream();
+                port.readable.pipeTo(decoder.writable);
+                const inputStream = decoder.readable;
+                const reader = inputStream.getReader();
+
+                let buffer = '';
+                while (true) {
+                    const { value, done } = await reader.read();
+                    if (done) { reader.releaseLock(); break; }
+                    if (value) {
+                        buffer += value;
+                        let lines = buffer.split('\n');
+                        buffer = lines.pop(); 
+                        
+                        for (let line of lines) {
+                            line = line.trim();
+                            if (line.startsWith("{") && line.endsWith("}")) {
+                                try {
+                                    const data = JSON.parse(line);
+                                    let ch1Raw = parseFloat(data.dmm_v);
+                                    let ch2Raw = parseFloat(data.scope_v);
+                                    let dacRaw = parseFloat(data.dac_v);
+                                    let capRaw = parseFloat(data.cap_uf);
+
+                                    if (!isNaN(ch1Raw) && !isNaN(ch2Raw)) {
+                                        document.getElementById('dacDisplay').innerText = dacRaw.toFixed(2) + ' V';
+                                        if (!isNaN(capRaw)) {
+                                            document.getElementById('capDisplay').innerText = capRaw.toFixed(2);
+                                        }
+                                        updateDataStreams(ch1Raw, ch2Raw);
+                                    }
+                                } catch (jsonErr) {}
+                            }
+                        }
+                    }
+                }
+            } catch (error) {
+                alert("Serial Link Denied: " + error);
+            }
+        }
+
+        async function sendGeneratorCommand() {
+            if (!serialWriter) {
+                alert("Please connect the NodeMCU USB cable before configuring the generator!");
+                return;
+            }
+            let wType = document.getElementById('waveType').value;
+            let wFreq = document.getElementById('freqInput').value;
+            let commandString = `W${wType}F${wFreq}\n`;
+            await serialWriter.write(commandString);
+        }
+
+        function updateDataStreams(ch1Raw, ch2Raw) {
+            let calCh1Num = ch1Raw * calMultiplier;
+            let calCh2Num = ch2Raw * calMultiplier;
+
+            if (calCh1Num < 1.5) calCh1Num = 0.0;
+            if (calCh2Num < 0.35 || (calCh2Num >= 8.5 && calCh2Num <= 36.0)) {
+                calCh2Num = 0.00;
+            }
+
+            document.getElementById('hvDisplay1').innerText = calCh1Num.toFixed(2);
+            document.getElementById('hvDisplay2').innerText = calCh2Num.toFixed(2);
+            document.getElementById('statCh1Raw').innerText = calCh1Num.toFixed(1) + ' V';
+            document.getElementById('statCh2Raw').innerText = calCh2Num.toFixed(1) + ' V';
+
+            if (isPaused) return; 
+
+            let ch1Processed = calCh1Num;
+            if (ch1Coupling === 'AC') ch1Processed = ch1Processed - 0.0; 
+
+            let ch2Processed = calCh2Num;
+            if (ch2Coupling === 'AC' && ch2Processed > 0.1) ch2Processed = ch2Processed - 2.5; 
+
+            ch1History.push(ch1Processed);
+            ch2History.push(ch2Processed);
+
+            if (ch1History.length > 300) ch1History.shift();
+            if (ch2History.length > 300) ch2History.shift();
+        }
+
+        btnConnect.addEventListener('click', connectSerial);
+
+        btnPause.addEventListener('click', () => {
+            isPaused = !isPaused;
+            btnPause.innerText = isPaused ? '▶ RUN WAVE' : '⏸ HOLD WAVE';
+            btnPause.style.color = isPaused ? '#00ff00' : 'white';
+            canvas.classList.toggle('paused', isPaused);
+            modeText.innerText = isPaused ? 'Mode: HOLD (Pan Active)' : 'Mode: LIVE';
+            if(!isPaused) { panXOffset = 0; isClicked = false; }
+        });
+
+        btnCh2.addEventListener('click', () => {
+            showCh2 = !showCh2;
+            btnCh2.innerText = showCh2 ? '👁 HIDE CH2' : '👁 SHOW CH2';
+            btnCh2.style.opacity = showCh2 ? '1' : '0.5';
+        });
+
+        ch1VoltsSelect.addEventListener('change', (e) => { ch1VoltsDiv = parseFloat(e.target.value); });
+        ch2VoltsSelect.addEventListener('change', (e) => { ch2VoltsDiv = parseFloat(e.target.value); });
+        ch1CoupSelect.addEventListener('change', (e) => { ch1Coupling = e.target.value; });
+        ch2CoupSelect.addEventListener('change', (e) => { ch2Coupling = e.target.value; });
+        timeSelect.addEventListener('change', (e) => { sweepRate = parseInt(e.target.value); });
+
+        canvas.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            if (e.deltaY < 0) calMultiplier += 0.005;
+            else calMultiplier -= 0.005;
+            if (calMultiplier < 0.01) calMultiplier = 0.01;
+            calValDisplay.innerText = calMultiplier.toFixed(3);
+        });
+
+        canvas.addEventListener('mousedown', (e) => {
+            if (isPaused) { isDragging = true; lastMouseX = e.clientX; } 
+            else { isClicked = !isClicked; }
+        });
+
+        window.addEventListener('mouseup', () => { isDragging = false; });
+
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            mouseX = e.clientX - rect.left; mouseY = e.clientY - rect.top;
+            isHovering = true;
+            if (isDragging && isPaused) {
+                panXOffset += (e.clientX - lastMouseX);
+                lastMouseX = e.clientX;
+            }
+        });
+
+        canvas.addEventListener('mouseleave', () => { if (!isClicked) isHovering = false; isDragging = false;});
+
+        function drawGrid() {
+            ctx.strokeStyle = '#222'; ctx.lineWidth = 1; ctx.beginPath();
+            for (let i = 0; i <= width; i += width / xDivisions) { ctx.moveTo(i, 0); ctx.lineTo(i, height); }
+            for (let i = 0; i <= height; i += height / yDivisions) { ctx.moveTo(0, i); ctx.lineTo(width, i); }
+            ctx.stroke();
+
+            ctx.strokeStyle = '#444'; ctx.beginPath();
+            ctx.moveTo(width/2, 0); ctx.lineTo(width/2, height);
+            ctx.moveTo(0, height/2); ctx.lineTo(width, height/2);
+            ctx.stroke();
+        }
+
+        function drawCursor() {
+            if (isHovering && mouseX > 0 && mouseY > 0 && !isDragging) {
+                ctx.strokeStyle = isClicked ? '#ffaa00' : '#fff'; 
+                ctx.setLineDash([5, 5]); ctx.beginPath();
+                ctx.moveTo(mouseX, 0); ctx.lineTo(mouseX, height);
+                ctx.moveTo(0, mouseY); ctx.lineTo(width, mouseY);
+                ctx.stroke(); ctx.setLineDash([]);
+
+                const ch1TotalRange = ch1VoltsDiv * yDivisions;
+                let mappedV1 = ((height/2 - mouseY) / height) * ch1TotalRange;
+
+                const ch2TotalRange = ch2VoltsDiv * yDivisions;
+                let mappedV2 = ((height/2 - mouseY) / height) * ch2TotalRange;
+
+                ctx.fillStyle = 'rgba(0,0,0,0.8)';
+                ctx.fillRect(mouseX + 10, mouseY + 10, 150, 60);
+                ctx.strokeStyle = isClicked ? '#ffaa00' : '#fff';
+                ctx.strokeRect(mouseX + 10, mouseY + 10, 150, 60);
+                
+                ctx.fillStyle = '#fff'; ctx.font = '12px Courier New';
+                ctx.fillText(`Sample Pt: ${Math.round(mouseX)}`, mouseX + 15, mouseY + 25);
+                ctx.fillStyle = '#00ffcc';
+                ctx.fillText(`CH1: ${mappedV1.toFixed(1)}V`, mouseX + 15, mouseY + 43);
+                
+                if(showCh2) {
+                    ctx.fillStyle = '#ff00ff';
+                    let displayV2 = (ch2History[Math.round(mouseX)] !== undefined) ? ch2History[Math.round(mouseX)] : mappedV2;
+                    ctx.fillText(`CH2: ${displayV2.toFixed(1)}V`, mouseX + 15, mouseY + 61);
+                }
+                
+                if(isClicked) { ctx.fillStyle = '#ffaa00'; ctx.fillText('LOCKED', mouseX + 15, mouseY - 5); }
+            }
+        }
+
+        function renderWaveforms() {
+            const ch1PixelsPerVolt = height / (ch1VoltsDiv * yDivisions);
+            const ch2PixelsPerVolt = height / (ch2VoltsDiv * yDivisions);
+            const centerY = height / 2;
+
+            ctx.lineWidth = 2;
+
+            if (showCh2 && ch2History.length > 0) {
+                ctx.beginPath();
+                ctx.strokeStyle = '#ff00ff';
+                let startIdx = Math.max(0, ch2History.length - sweepRate);
+                let count = ch2History.length - startIdx;
+                
+                for (let i = 0; i < count; i++) {
+                    let x = (width / (sweepRate - 1)) * i + panXOffset;
+                    let v = ch2History[startIdx + i];
+                    let y = centerY - (v * ch2PixelsPerVolt);
+                    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                }
+                ctx.stroke();
+            }
+
+            if (ch1History.length > 0) {
+                ctx.beginPath();
+                ctx.strokeStyle = '#00ffcc';
+                let startIdx = Math.max(0, ch1History.length - sweepRate);
+                let count = ch1History.length - startIdx;
+
+                for (let i = 0; i < count; i++) {
+                    let x = (width / (sweepRate - 1)) * i + panXOffset;
+                    let v = ch1History[startIdx + i];
+                    let y = centerY - (v * ch1PixelsPerVolt);
+                    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                }
+                ctx.stroke();
+            }
+        }
+
+        function calculateHardwareStats() {
+            let currentFreqInput = document.getElementById('freqInput').value;
+            document.getElementById('calcFreq2').innerText = currentFreqInput + " Hz";
+        }
+
+        function loop() {
+            ctx.clearRect(0, 0, width, height);
+            drawGrid();
+            renderWaveforms();
+            drawCursor();
+            calculateHardwareStats();
+            requestAnimationFrame(loop);
+        }
+
+        loop();
+    </script>
+</body>
+</html>
